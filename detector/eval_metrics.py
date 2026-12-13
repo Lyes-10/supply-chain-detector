@@ -12,8 +12,9 @@ def scan_dir(path):
         results.append((name, score, findings))
     return results
 
-mal_dir = os.path.expanduser("~/supply-chain-project/malicious-packages")
-benign_dir = os.path.expanduser("~/supply-chain-project/test-packages")
+project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+mal_dir = os.path.join(project_root, "malicious-packages")
+benign_dir = os.path.join(project_root, "test-packages")
 
 print("\n################ MALICIOUS SET ################")
 mal_results = scan_dir(mal_dir)

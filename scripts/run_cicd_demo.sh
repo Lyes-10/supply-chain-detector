@@ -1,7 +1,26 @@
 #!/bin/bash
 set -e
-cd ~/supply-chain-project
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+cd "$PROJECT_DIR"
+
 TIMESTAMP=$(date +%Y%m%d%H%M%S)
+
+if [ -n "$(git status --porcelain -- scan-targets)" ]; then
+    echo "ERROR: scan-targets has uncommitted changes. Commit or stash them first." >&2
+    exit 1
+fi
+
+if ! command -v gh >/dev/null 2>&1; then
+    echo "ERROR: GitHub CLI (gh) is not installed." >&2
+    exit 1
+fi
+
+if ! gh auth status >/dev/null 2>&1; then
+    echo "ERROR: GitHub CLI is not authenticated. Run: gh auth login" >&2
+    exit 1
+fi
 
 # Retry helper: runs a command up to 5 times, waiting 5s between attempts
 retry() {
@@ -54,7 +73,7 @@ echo "Waiting for CI to start..."
 sleep 5
 retry gh pr checks "$CLEAN_BRANCH" --watch || true
 
-read -p "Press Enter to continue to Scenario B (malicious push)..."
+read -r -p "Press Enter to continue to Scenario B (malicious push)..." _ || true
 
 echo ""
 echo "=================================================="

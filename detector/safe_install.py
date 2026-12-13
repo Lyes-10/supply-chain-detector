@@ -28,7 +28,10 @@ def safe_install(pkg_name, registry):
 
         extract_dir = os.path.join(tmpdir, "extracted")
         with tarfile.open(tarballs[0]) as tar:
-            tar.extractall(extract_dir)
+            try:
+                tar.extractall(extract_dir, filter="data")
+            except TypeError:  # Python without extraction filters
+                tar.extractall(extract_dir)
 
         pkg_json = os.path.join(extract_dir, "package", "package.json")
         if not os.path.exists(pkg_json):

@@ -1,18 +1,74 @@
 #!/bin/bash
 set -e
 
-# ---- EDIT THIS ONE LINE IF KALI'S IP CHANGES ----
-KALI_IP="192.168.42.128"
-# --------------------------------------------------
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-REGISTRY="http://${KALI_IP}:4873"
-REPO_URL="https://github.com/Lyes-10/supply-chain-detector.git"
+# Local registry used by default. Point this at the Kali/Verdaccio instance if
+# you want the original two-machine setup:
+#   REGISTRY=http://192.168.42.128:4873 ./scripts/run_full_demo.sh
+REGISTRY="${REGISTRY:-http://127.0.0.1:4873}"
+REGISTRY="${REGISTRY%/}"
+
+PYTHON="$PROJECT_DIR/venv/bin/python"
+REGISTRY_PID=""
+
+cleanup() {
+    if [ -n "$REGISTRY_PID" ]; then
+        kill "$REGISTRY_PID" 2>/dev/null || true
+        wait "$REGISTRY_PID" 2>/dev/null || true
+    fi
+}
+trap cleanup EXIT
+
+if [ ! -x "$PYTHON" ]; then
+    echo "Creating Python virtual environment..."
+    python3 -m venv "$PROJECT_DIR/venv"
+fi
+
+if ! "$PYTHON" -c 'import Levenshtein' >/dev/null 2>&1; then
+    echo "Installing python-Levenshtein..."
+    "$PYTHON" -m pip install --quiet python-Levenshtein
+fi
+
+case "$REGISTRY" in
+    http://127.0.0.1:*|http://localhost:*)
+        if curl -sf -o /dev/null "$REGISTRY/reqeusts"; then
+            echo "Using already-running local registry at $REGISTRY"
+        else
+            PORT="${REGISTRY#http://}"
+            PORT="${PORT##*:}"
+            PORT="${PORT%%/*}"
+            echo "Starting local demo registry on port $PORT..."
+            python3 "$SCRIPT_DIR/local_npm_registry.py" \
+                --package-dir "$PROJECT_DIR/malicious-packages/reqeusts" \
+                --port "$PORT" &
+            REGISTRY_PID=$!
+
+            ready=""
+            for _ in {1..50}; do
+                if curl -sf -o /dev/null "$REGISTRY/reqeusts"; then
+                    ready="yes"
+                    break
+                fi
+                if ! kill -0 "$REGISTRY_PID" 2>/dev/null; then
+                    echo "ERROR: local registry stopped while starting." >&2
+                    exit 1
+                fi
+                sleep 0.2
+            done
+            if [ -z "$ready" ]; then
+                echo "ERROR: local registry did not become ready." >&2
+                exit 1
+            fi
+        fi
+        ;;
+esac
 
 echo "=================================================="
 echo " RESETTING ENVIRONMENT (safe to rerun any time)"
 echo "=================================================="
 rm -rf ~/victim-test
-rm -rf ~/supply-chain-project
 rm -f ~/safe-install.sh
 rm -f /tmp/supply_chain_demo_marker.txt
 mkdir -p ~/victim-test
@@ -24,20 +80,25 @@ echo " PART 1 - Installing reqeusts with NO protection"
 echo "=================================================="
 cd ~/victim-test
 npm init -y > /dev/null
-npm install reqeusts --registry "$REGISTRY"
+npm install reqeusts --registry "$REGISTRY" --no-audit --no-fund
 
 echo ""
 echo "--- Proof of compromise ---"
-cat /tmp/supply_chain_demo_marker.txt
+if [ -f /tmp/supply_chain_demo_marker.txt ]; then
+    cat /tmp/supply_chain_demo_marker.txt
+else
+    echo "ERROR: the postinstall payload did not run; marker file is missing." >&2
+    exit 1
+fi
 echo ""
-read -p "Press Enter to deploy the scanner from GitHub..."
+read -r -p "Press Enter to deploy the scanner..." _ || true
 
 echo ""
 echo "=================================================="
-echo " PART 2 - Cloning the scanner from GitHub"
+echo " PART 2 - Using the scanner from this checkout"
 echo "=================================================="
-git clone "$REPO_URL" ~/supply-chain-project
-pip install python-Levenshtein --break-system-packages --quiet
+echo "Scanner project: $PROJECT_DIR"
+echo "Python:          $PYTHON"
 
 echo ""
 echo "=================================================="
@@ -45,13 +106,12 @@ echo " PART 3 - Setting up the safe-install wrapper"
 echo "=================================================="
 cat > ~/safe-install.sh << EOS
 #!/bin/bash
-REGISTRY="${REGISTRY}"
-python3 ~/supply-chain-project/detector/safe_install.py "\$1" "\$REGISTRY"
+exec "$PYTHON" "$PROJECT_DIR/detector/safe_install.py" "\$1" "$REGISTRY"
 EOS
 chmod +x ~/safe-install.sh
 echo "safe-install.sh ready, pointed at $REGISTRY"
 echo ""
-read -p "Press Enter to re-attempt install, now WITH protection..."
+read -r -p "Press Enter to re-attempt install, now WITH protection..." _ || true
 
 echo ""
 echo "=================================================="
@@ -67,6 +127,7 @@ echo ""
 echo "--- Checking whether the payload ran this time ---"
 if [ -f /tmp/supply_chain_demo_marker.txt ]; then
     echo "MARKER FILE EXISTS - install was NOT blocked (unexpected!)"
+    exit 1
 else
     echo "No marker file found - install was correctly BLOCKED. System protected."
 fi

@@ -20,7 +20,8 @@ def scan_package(pkg_name, package_json_path):
     return score, findings
 
 if __name__ == "__main__":
+    project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     scan_package(
         pkg_name="reqeusts",
-        package_json_path=os.path.expanduser("~/supply-chain-project/demo-malicious-pkg/package.json")
+        package_json_path=os.path.join(project_root, "demo-malicious-pkg", "package.json")
     )

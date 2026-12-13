@@ -5,7 +5,8 @@ import glob
 sys.path.insert(0, os.path.dirname(__file__))
 from detector import scan_package
 
-test_dir = os.path.expanduser("~/supply-chain-project/test-packages")
+project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+test_dir = os.path.join(project_root, "test-packages")
 package_jsons = glob.glob(os.path.join(test_dir, "*", "package.json"))
 
 results = []
